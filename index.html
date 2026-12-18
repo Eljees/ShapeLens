@@ -1,0 +1,111 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ShapeLens • JSON comparison</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f5f6fa;color:#192036;font:14px system-ui}
+main,nav{width:min(1130px,93%);margin:auto}nav,header,section,footer{display:flex;align-items:center;gap:12px}nav{height:72px;border-bottom:1px solid #dce0e9}strong{font-size:21px;letter-spacing:-1px}i{background:#5343dd;color:white;padding:6px 9px;border-radius:10px;font:bold 18px monospace}
+small{color:#567168;margin-left:auto}small:before{content:'● ';color:#25ac80}
+header{margin:30px 0 20px;flex-wrap:wrap}h1{font-size:32px;letter-spacing:-1.4px;margin:0}p{color:#616982;margin:6px 0}
+button,label{cursor:pointer;background:white;border:1px solid #d9ddea;padding:10px 15px;border-radius:8px;font:600 13px system-ui;color:#373f59}button:hover,label:hover{filter:brightness(.94)}#run{background:#5244db;color:white;border-color:transparent}
+.push{margin-left:auto}article{display:grid;grid-template-columns:1fr 1fr;gap:18px}aside{background:#151b2e;border-radius:14px;overflow:hidden}
+section{padding:13px 18px;color:white;border-bottom:1px solid #333950;font-weight:600}section b{color:#bab1ff;background:#343057;padding:4px 7px;border-radius:5px}aside+aside b{background:#173e42;color:#7fe8c4}
+label{margin-left:auto;background:none;border:0;color:#bec6df;padding:5px}
+textarea{display:block;width:100%;height:265px;background:transparent;color:#c2e9ff;font:14px/1.55 monospace;border:none;padding:15px 20px;resize:vertical;tab-size:2}
+footer{flex-wrap:wrap;margin:22px 0 12px}footer button[aria-pressed=true]{background:#222b45;color:white}
+#rows{background:white;border-radius:12px;border:1px solid #dfe3ec;overflow:hidden;margin-bottom:45px}
+.row{display:grid;grid-template-columns:16% 33% 26% 25%;padding:14px 18px;align-items:center;overflow-wrap:anywhere;border-top:1px solid #ebedf3}
+.row:first-child{background:#eceff6;color:#626d85;text-transform:uppercase;font:bold 11px system-ui;letter-spacing:1px;border:0}
+em{justify-self:start;border-radius:6px;font:600 12px system-ui;padding:5px 8px;background:#d9f7ed;color:#06674e}.Breaking{background:#ffe5ea;color:#b22647}.Review{background:#fff1d0;color:#915511}code{font-size:14px}#status{color:#ab2850}#rows p{padding:20px}
+@media(max-width:700px){article{grid-template-columns:1fr}header .push{margin:0}header div{width:100%}.row{grid-template-columns:1fr 2fr;gap:12px}.row:first-child{display:none}footer{gap:5px}button{padding:9px}textarea{height:210px}}
+</style>
+<nav><i>{/}</i><strong>ShapeLens</strong><small>Processed locally</small></nav>
+<main><header><div><h1>Compare API responses</h1><p>Spot changes in JSON fields and types across versions.</p></div>
+<button class="push" id="demo">Load example</button><button id="swap" aria-label="Swap inputs">⇄ Swap</button><button id="run">Compare →</button></header>
+<article></article><p id="status" role="status"></p>
+<footer><button class="push" id="save">↓ Export JSON</button></footer>
+<div id="rows"></div></main>
+<script src="engine.js"></script>
+<script>
+const $ = s => document.querySelector(s)
+const editors = ['Baseline','Candidate'].map((name,i)=>{
+  const panel = document.createElement('aside')
+  panel.innerHTML = '<section><b>'+ (i?'B':'A')+'</b>'+name+'<label>↑ Import JSON<input type="file" hidden></label></section><textarea spellcheck="false" aria-label="'+name+'"></textarea>'
+  $('article').append(panel)
+  const editor = panel.querySelector('textarea')
+  editor.oninput = () => clearReport('Inputs changed. Run Compare to refresh.')
+  panel.querySelector('input').onchange = async e=>{
+    const file = e.target.files[0]
+    if (!file) return
+    try { editor.value = await file.text(); editor.oninput() }
+    catch { clearReport('Cannot read file') }
+    e.target.value=''
+  }
+  return editor
+})
+let data=[], filter='All'
+const tabs=['All','Breaking','Review','Added'].map(name=>{
+  const button=document.createElement('button')
+  $('footer').insertBefore(button,$('#save'))
+  button.onclick=()=>{ filter=name; render() }
+  return {button,name}
+})
+function clearReport(message){
+  data=[]
+  $('#status').textContent=message
+  $('#rows').replaceChildren()
+  $('footer').style.display='none'
+}
+function render(){
+  $('footer').style.display='flex'
+  $('#rows').replaceChildren()
+  for(const {button,name} of tabs){
+    button.textContent=name+'  '+data.filter(c=>name==='All'||c.risk===name).length
+    button.setAttribute('aria-pressed',name===filter)
+  }
+  const list=data.filter(c=>filter==='All'||c.risk===filter)
+  if(!list.length){
+    $('#rows').innerHTML='<p>'+(data.length?'No changes in this category.':'No structural changes detected.')+'</p>'
+    return
+  }
+  $('#rows').innerHTML='<div class="row"><span>Impact</span><span>Field path</span><span>Change</span><span>Before → After</span></div>'
+  for(const c of list){
+    const row=document.createElement('div')
+    row.className='row'
+    row.innerHTML='<em></em><code></code><span></span><code></code>'
+    row.firstChild.className=c.risk
+    ;[c.risk,c.path,c.reason,c.before+' → '+c.after].forEach((v,i)=>row.children[i].textContent=v)
+    $('#rows').append(row)
+  }
+}
+function run(){
+  clearReport('')
+  try{
+    const values=editors.map(e=>{
+      try{return JSON.parse(e.value)}catch{throw Error(e.getAttribute('aria-label')+' contains invalid JSON.')}
+    })
+    data=compare(...values)
+    filter='All'
+    render()
+  }catch(error){clearReport(error.message)}
+}
+$('#run').onclick=run
+$('#swap').onclick=()=>{
+  const [a,b]=editors
+  ;[a.value,b.value]=[b.value,a.value]
+  run()
+}
+$('#save').onclick=()=>{
+  const link=document.createElement('a')
+  link.href=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}))
+  link.download='shapelens.json'
+  link.click()
+  setTimeout(()=>URL.revokeObjectURL(link.href),1000)
+}
+$('#demo').onclick=()=>{
+  const samples=[{"id":784,"customer":{"name":"Maya","email":"maya@example.org"},"items":[{"sku":"BK-14","price":32}],"tags":["gift"]}
+,{"id":"784","customer":{"name":"Maya"},"items":[{"sku":"BK-14","price":32}],"tags":[],"currency":"USD"}
+]
+  editors.forEach((e,i)=>e.value=JSON.stringify(samples[i],null,2))
+  run()
+}
+$('#demo').click()
+</script></html>
